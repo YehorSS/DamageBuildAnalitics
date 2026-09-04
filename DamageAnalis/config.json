@@ -1,0 +1,78 @@
+{
+  "_readme": [
+    "Tunable assumptions. Everything the analyzer cannot read out of the game",
+    "lives here, so you can see and change every judgement call it makes.",
+    "See README.md for what each number means."
+  ],
+
+  "assumptions": {
+    "conditionalUptime": 0.5,
+    "capUptime": 0.75,
+    "critDamageMultiplier": 0.25,
+    "supplementaryValue": 0.22,
+    "weakPointUptime": 0.55,
+    "backAttackUptime": 0.25,
+    "defenceEfficiency": 0.45,
+    "warElementalBonus": 0.10,
+    "linkUptime": 0.15,
+    "sbaUptime": 0.12
+  },
+
+  "uptimes": {
+    "_comment": "Fraction of combat time a skill's bonus actually applies. 1.0 = always on.",
+
+    "SKILL_005_00": 0.45,
+    "SKILL_006_00": 0.85,
+    "SKILL_008_00": 0.35,
+    "SKILL_012_00": 0.05,
+    "SKILL_013_00": 0.55,
+    "SKILL_017_00": 0.30,
+    "SKILL_018_00": 0.40,
+    "SKILL_024_00": 0.65,
+    "SKILL_029_00": 0.35,
+    "SKILL_030_00": 0.45,
+    "SKILL_031_00": 0.25,
+    "SKILL_036_00": 0.55,
+    "SKILL_083_00": 0.35,
+    "SKILL_143_00": 0.30,
+    "SKILL_144_00": 0.85,
+    "SKILL_153_00": 0.25,
+    "SKILL_154_00": 0.50,
+    "SKILL_061_00": 0.30,
+    "SKILL_064_00": 0.30,
+    "SKILL_104_00": 0.35,
+    "SKILL_106_00": 0.35,
+    "SKILL_107_00": 0.35,
+    "SKILL_109_00": 0.35
+  },
+
+  "roles": {
+    "dps": {
+      "label": "DPS",
+      "weights": { "offense": 1.0, "survivability": 0.08, "sustain": 0.02, "support": 0.05, "aggro": 0.0 }
+    },
+    "tank": {
+      "label": "Tank",
+      "weights": { "offense": 0.15, "survivability": 1.0, "sustain": 0.30, "support": 0.10, "aggro": 0.35 }
+    },
+    "healer": {
+      "label": "Healer",
+      "weights": { "offense": 0.10, "survivability": 0.25, "sustain": 1.0, "support": 0.30, "aggro": -0.15 }
+    },
+    "support": {
+      "label": "Support",
+      "weights": { "offense": 0.30, "survivability": 0.30, "sustain": 0.25, "support": 1.0, "aggro": 0.0 }
+    },
+    "balanced": {
+      "label": "Balanced",
+      "weights": { "offense": 0.60, "survivability": 0.45, "sustain": 0.20, "support": 0.20, "aggro": 0.0 }
+    }
+  },
+
+  "optimizer": {
+    "sigilSlots": 12,
+    "restarts": 24,
+    "maxPasses": 60,
+    "randomSeed": 20240201
+  }
+}

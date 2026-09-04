@@ -1,0 +1,12 @@
+{
+  "name": "gbfr-build-analyzer",
+  "version": "1.1.0",
+  "description": "Granblue Fantasy: Relink build analyzer - reads your save and finds the best sigil loadout per role",
+  "type": "module",
+  "bin": { "gbfr": "./gbfr.mjs" },
+  "engines": { "node": ">=22.5.0" },
+  "scripts": {
+    "start": "node gbfr.mjs"
+  },
+  "private": true
+}
