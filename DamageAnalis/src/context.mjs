@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { gbfrHash, EMPTY_HASH } from './hash.mjs';
 import { buildEffectTable } from './effects.mjs';
 import { buildSkillHashIndex, buildSigilHashIndex, baseStatsFor } from './model.mjs';
+import { describeAbilities } from './abilities.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const GAMEDATA_PATH = path.join(ROOT, 'data', 'gamedata.json');
@@ -86,6 +87,7 @@ export function describeSigils(save, ctx) {
 
 /** Characters that exist in the save, enriched with names and base stats. */
 export function describeCharacters(save, ctx) {
+  const abilityStates = save.abilityStates();
   return save.characters().map((c) => {
     const def = ctx.characterByHash.get(c.hash);
     return {
@@ -94,6 +96,7 @@ export function describeCharacters(save, ctx) {
       key: def?.key ?? `0x${c.hash.toString(16).toUpperCase()}`,
       name: def?.name || def?.key || `0x${c.hash.toString(16).toUpperCase()}`,
       base: def ? baseStatsFor(def, c.level) : null,
+      abilities: def ? describeAbilities(save, ctx.gameData, { ...c, key: def.key }, abilityStates) : [],
     };
   });
 }

@@ -6,7 +6,9 @@
   "bin": { "gbfr": "./gbfr.mjs" },
   "engines": { "node": ">=22.5.0" },
   "scripts": {
-    "start": "node gbfr.mjs"
+    "start": "node gbfr.mjs",
+    "ui": "node gbfr.mjs ui",
+    "build:rust": "cargo build --release --manifest-path native/catalog/Cargo.toml"
   },
   "private": true
 }

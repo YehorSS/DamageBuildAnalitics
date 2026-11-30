@@ -80,6 +80,12 @@ export function statsTable(current, proposed) {
   };
   add('ATK', current.metrics.detail.atk, proposed.metrics.detail.atk);
   add('HP', current.metrics.detail.hp, proposed.metrics.detail.hp);
+  for (const [key, label] of [['normal', 'Обычная атака'], ['skill', 'Умение'], ['sba', 'SBA']]) {
+    const before = current.metrics.detail.damage[key];
+    const after = proposed.metrics.detail.damage[key];
+    add(label + ' до капа', before.raw, after.raw);
+    add(label + ' после капа', before.main, after.main);
+  }
   rows.push([
     'Crit',
     `${current.metrics.detail.crit.toFixed(1)}%`,

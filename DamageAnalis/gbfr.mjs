@@ -50,6 +50,7 @@ ${c.bold('GBFR Build Analyzer')} — подбор сигил по сейву Gra
   ${c.bold('node gbfr.mjs')}          запустить интерактивное меню (всё делается оттуда)
 
 ${c.bold('Или сразу командой')}
+  ui                         открыть графический интерфейс
   scan                       обзор сейва: персонажи, сигилы, пати
   build <персонаж>           подобрать набор сигил
   sigils [фильтр]            список сигил
@@ -93,6 +94,15 @@ const command = args._[0] ?? ((args.flags.help || args.flags.h) ? 'help' : undef
 
 try {
   switch (command) {
+    case 'ui': {
+      const { runUi } = await import('./src/ui-server.mjs');
+      await runUi({
+        savePath: typeof args.flags.save === 'string' ? path.resolve(args.flags.save) : null,
+        openBrowser: !args.flags['no-open'],
+      });
+      break;
+    }
+
     case undefined:
       process.exitCode = await runInteractive(
         args.flags.save && args.flags.save !== true ? savePathFrom(args.flags) : null,

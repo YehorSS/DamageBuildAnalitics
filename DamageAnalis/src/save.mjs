@@ -17,6 +17,8 @@ export const FIELD = {
   ITEM_ID: 1801,
   ITEM_COUNT: 1802,
   PARTY_MEMBER: 2201,
+  ABILITY_ID: 3903,
+  ABILITY_STATE: 3904,
   SIGIL_MAX_SLOT: 2701,
   SIGIL_SLOT_ID: 2702,
   SIGIL_GEM_ID: 2703,
@@ -243,6 +245,36 @@ export class SaveFile {
       });
     }
     return out;
+  }
+
+  abilityStates() {
+    const states = new Map();
+    for (const unit of this.unitIds(FIELD.ABILITY_ID)) {
+      const ids = this.values(FIELD.ABILITY_ID, unit);
+      const flags = this.values(FIELD.ABILITY_STATE, unit);
+      if (ids.length !== flags.length) continue;
+      for (const [index, id] of ids.entries()) {
+        // Leave unrecognized flag values unresolved.
+        const flag = flags[index];
+        if (flag === true || flag === 1) states.set(Number(id) >>> 0, true);
+        else if ((flag === false || flag === 0) && !states.has(Number(id) >>> 0)) {
+          states.set(Number(id) >>> 0, false);
+        }
+      }
+    }
+    return states;
+  }
+
+  equippedAbilityIds(unit, known) {
+    // Direct character records vary by save version. Recognize a four-entry
+    // loadout by its character-specific ability hashes and empty sentinels.
+    for (const [field, units] of this.index) {
+      if (field < 1300 || field >= 1700 || units.get(unit)?.count !== 4) continue;
+      const ids = this.values(field, unit).map((id) => Number(id) >>> 0)
+        .filter((id) => id !== EMPTY_HASH && id !== 0);
+      if (ids.length && ids.every((id) => known.has(id))) return ids;
+    }
+    return [];
   }
 
   weapons() {

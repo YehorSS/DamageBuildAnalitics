@@ -15,7 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildGameData } from './build-gamedata.mjs';
+import { buildGameData, buildSigilRolls } from './build-gamedata.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = path.join(ROOT, '.cache');
@@ -237,6 +237,9 @@ export async function runSetup({
   if (!fs.existsSync(textDir)) {
     throw new Error(`Нет текстов для языка «${lang}». Доступны: ${LANGUAGES.join(' ')}`);
   }
+  if (lang !== 'en' && (force || !fs.existsSync(path.join(tableDir, 'text', 'en', 'text_uskill.msg')))) {
+    runTool(exe, env, ['extract-all', '-i', dataI, '-o', extractDir, '-f', 'system/table/text/en/text_uskill.msg', '--overwrite']);
+  }
 
   onStep('Конвертирую таблицы в SQLite');
   const dbPath = path.join(extractDir, 'tables.db');
@@ -248,7 +251,9 @@ export async function runSetup({
 
   onStep('Собираю data/gamedata.json');
   const data = buildGameData({ dbPath, textDir, gameVersion: version });
+  const rolls = buildSigilRolls({ dbPath, gameVersion: version });
   fs.mkdirSync(path.dirname(GAMEDATA_OUT), { recursive: true });
+  fs.writeFileSync(path.join(path.dirname(GAMEDATA_OUT), 'sigil-rolls.json'), JSON.stringify(rolls) + '\n');
   fs.writeFileSync(GAMEDATA_OUT, JSON.stringify(data));
   onInfo(`${path.relative(ROOT, GAMEDATA_OUT)} — ${(fs.statSync(GAMEDATA_OUT).size / 1048576).toFixed(1)} МБ`);
   onInfo(`сигилы: ${data.counts.sigils} · трейты: ${data.counts.skills} · ` +

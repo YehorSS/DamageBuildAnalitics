@@ -42,3 +42,8 @@ export const gbfrHashHex = (text) => gbfrHash(text).toString(16).toUpperCase().p
 
 /** Hash of the empty string - the game's "nothing here" sentinel. */
 export const EMPTY_HASH = gbfrHash('');
+
+/** Extracted tables use an uppercase hex hash when the original key is unknown. */
+export function tableKeyHash(key) {
+  return /^[0-9A-F]{8}$/.test(key) ? Number.parseInt(key, 16) >>> 0 : gbfrHash(key);
+}

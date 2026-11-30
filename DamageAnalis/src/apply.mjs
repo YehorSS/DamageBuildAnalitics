@@ -151,7 +151,7 @@ export function describeWrites(plan) {
  * Apply the plan to `save` in memory, refresh the checksum, and write the file.
  * Makes a timestamped backup first and verifies the result by re-reading it.
  */
-export function applyPlan({ save, plan, savePath, backupDir = null }) {
+export function applyPlan({ save, plan, savePath, backupDir = null, grants = [] }) {
   // Validate the whole plan before touching a single byte.
   for (const change of plan.ownerChanges) {
     if (save.capacity(FIELD.SIGIL_WORN_BY, change.sigil.unit) < 1) {
@@ -182,7 +182,13 @@ export function applyPlan({ save, plan, savePath, backupDir = null }) {
   const hash = refreshActiveHash(save);
   save.writeTo(savePath);
 
-  const verification = verifyWritten(savePath, plan);
+  let verification;
+  try {
+    verification = verifyWritten(savePath, plan, grants);
+  } catch (error) {
+    fs.copyFileSync(backupPath, savePath);
+    throw error;
+  }
   if (!verification.ok) {
     fs.copyFileSync(backupPath, savePath);
     throw new ApplyError(
@@ -194,17 +200,23 @@ export function applyPlan({ save, plan, savePath, backupDir = null }) {
   return { backupPath, hashIndex: hash.index, verification };
 }
 
-function makeBackup(savePath, backupDir) {
+export function makeBackup(savePath, backupDir = null, label = 'bak') {
   const dir = backupDir ?? path.dirname(savePath);
   fs.mkdirSync(dir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const target = path.join(dir, `${path.basename(savePath)}.bak-${stamp}`);
-  fs.copyFileSync(savePath, target);
-  return target;
+  for (let timestamp = Date.now(); ; timestamp++) {
+    const stamp = new Date(timestamp).toISOString().replace(/:/g, '-').slice(0, -1);
+    const target = path.join(dir, path.basename(savePath) + '.' + label + '-' + stamp);
+    try {
+      fs.copyFileSync(savePath, target, fs.constants.COPYFILE_EXCL);
+      return target;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
 }
 
 /** Re-read the written file and confirm it says what we intended. */
-function verifyWritten(savePath, plan) {
+function verifyWritten(savePath, plan, grants) {
   const problems = [];
   const reread = SaveFile.open(savePath);
 
@@ -212,13 +224,13 @@ function verifyWritten(savePath, plan) {
     problems.push(`контрольная сумма секции ${activeHashIndex(reread)} не сходится`);
   }
 
-  const worn = reread.sigils().filter((s) => s.wornByHash === plan.target.hash);
-  const expected = new Set(plan.chosen.map((s) => s.unit));
-  if (worn.length !== expected.size) {
-    problems.push(`у персонажа ${worn.length} сигил вместо ${expected.size}`);
-  }
-  for (const s of worn) {
-    if (!expected.has(s.unit)) problems.push(`лишний сигил ${s.unit}`);
+  const sigils = reread.sigils();
+  for (const target of plan.targets ?? [plan]) {
+    const worn = sigils.filter((s) => s.wornByHash === target.target.hash);
+    const expected = new Set(target.chosen.map((s) => s.unit));
+    if (worn.length !== expected.size || worn.some((sigil) => !expected.has(sigil.unit))) {
+      problems.push('Набор надетых сигил не совпал для «' + target.target.name + '».');
+    }
   }
 
   for (const l of plan.loadouts) {
@@ -228,6 +240,22 @@ function verifyWritten(savePath, plan) {
     if (want !== got) problems.push(`лоадаут ${l.characterUnit}: [${got}] вместо [${want}]`);
   }
 
+  for (const grant of grants) {
+    const actual = sigils.find((sigil) => sigil.unit === grant.unit);
+    if (!actual || actual.gemHash !== grant.gemHash || actual.slotId !== grant.slotId ||
+        actual.level !== grant.level || actual.traits.length !== grant.traits.length ||
+        grant.traits.some(({ slot, hash, level }) =>
+          !actual.traits.some((trait) => trait.slot === slot && trait.hash === hash && trait.level === level))) {
+      problems.push('Не удалось проверить добавленный сигил «' + grant.name + '».');
+    }
+  }
+  if (grants.length || plan.targets) {
+    for (const { partyUnit, slotIds } of plan.loadouts) {
+      if (partyUnit !== null && reread.values(LOADOUT_FIELD, partyUnit).filter(Boolean).join(',') !== slotIds.join(',')) {
+        problems.push('Не совпал набор сигил в отряде.');
+      }
+    }
+  }
   return { ok: problems.length === 0, problems };
 }
 

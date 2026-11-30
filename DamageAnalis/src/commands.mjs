@@ -6,8 +6,10 @@ import path from 'node:path';
 import { SaveFile, findSaves, defaultSaveDir } from './save.mjs';
 import { loadContext, describeSigils, describeCharacters, eligibleSigils } from './context.mjs';
 import { evaluateLoadout } from './model.mjs';
+import { buildObjective, damageBase } from './damage-profile.mjs';
+import { chooseAbilities } from './abilities.mjs';
 import { optimize } from './optimize.mjs';
-import { planEquip, describeWrites, applyPlan, applyUpgrades, isGameRunning, ApplyError } from './apply.mjs';
+import { planEquip, describeWrites, applyPlan, applyUpgrades, isGameRunning, makeBackup, ApplyError } from './apply.mjs';
 import { planUpgrades } from './upgrade.mjs';
 import { verifyActiveHash, activeHashIndex } from './checksum.mjs';
 import * as R from './report.mjs';
@@ -182,28 +184,37 @@ export function renderDoctor(ctx) {
 
 // ---- build ----------------------------------------------------------------
 
-export function renderBuild(session, {
-  character, roleKey = 'dps', detail = false, exclusive = true, slots = null, restarts = null,
+export function calculateBuild(session, {
+  character, roleKey = 'dps', exclusive = true, slots = null, restarts = null, damageScenario, capPriority, confirmedAbilities,
 } = {}) {
   const { ctx, sigils, modelCtx } = session;
 
-  const role = ctx.config.roles[roleKey];
-  if (!role) throw new Error(`Неизвестная роль «${roleKey}». Доступны: ${Object.keys(ctx.config.roles).join(', ')}`);
+  const { role, capGoal, weights } = buildObjective(ctx.config, roleKey, capPriority);
   if (!character?.base) throw new Error(`Для «${character?.name ?? '?'}» нет базовых статов в данных игры.`);
 
   const slotCount = Number(slots ?? ctx.config.optimizer.sigilSlots);
   const currentSigils = sigils.filter((s) => s.wornByHash === character.hash);
   const pool = eligibleSigils(sigils, character, { exclusive });
 
-  const current = evaluateLoadout(currentSigils, modelCtx, character.base, role.weights);
+  const abilities = chooseAbilities(character.abilities, weights, confirmedAbilities);
+  const base = { ...damageBase(character, damageScenario), abilityProfile: abilities.profile };
+  const current = evaluateLoadout(currentSigils, modelCtx, base, weights);
 
   const started = Date.now();
   const result = optimize({
-    pool, ctx: modelCtx, base: character.base, weights: role.weights,
+    pool, ctx: modelCtx, base, weights,
     slots: slotCount, restarts: restarts == null ? undefined : Number(restarts),
   });
-  const proposed = evaluateLoadout(result.sigils, modelCtx, character.base, role.weights);
+  const proposed = evaluateLoadout(result.sigils, modelCtx, base, weights);
   const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+
+  return { role, capGoal, slotCount, currentSigils, pool, current, proposed, result, elapsed, abilities };
+}
+
+export function renderBuild(session, { detail = false, ...options } = {}) {
+  const { character, exclusive = true } = options;
+  const { role, slotCount, currentSigils, pool, current, proposed, result, elapsed, abilities } =
+    calculateBuild(session, options);
 
   console.log(R.heading(`${character.name} — билд «${role.label}»`));
   console.log(R.table([
@@ -215,6 +226,9 @@ export function renderBuild(session, {
 
   console.log(R.heading('Предлагаемый набор'));
   console.log(R.loadoutTable(result.sigils));
+  if (abilities.selected.length) {
+    console.log(c.dim('  Способности для этого билда — ' + abilities.selected.map(({ name }) => name).join(', ')));
+  }
 
   const plan = R.changePlan(currentSigils, result.sigils);
   console.log(R.heading('Что поменять'));
@@ -282,7 +296,7 @@ export function renderSaves(activePath = null) {
 
 // ---- applying a loadout to the save ---------------------------------------
 
-const BACKUP_SUFFIX = /\.bak-([\dT-]+)$/;
+const BACKUP_SUFFIX = /\.bak-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d{3})?)$/;
 
 /**
  * The creation time is taken from the file name, not from mtime: Windows
@@ -294,7 +308,7 @@ function backupTimestamp(name) {
   if (!m) return null;
   // The name is built from toISOString(), so it is UTC - mark it as such or it
   // would be read back as local time and shown shifted by the offset.
-  const iso = m[1].replace(/^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})$/, '$1T$2:$3:$4Z');
+  const iso = m[1].replace(/T(\d{2})-(\d{2})-(\d{2})/, 'T$1:$2:$3') + 'Z';
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? null : date;
 }
@@ -395,10 +409,9 @@ export function renderBackups(savePath) {
 export function restoreBackup(savePath, backupPath) {
   if (!fs.existsSync(backupPath)) throw new ApplyError(`Нет файла ${backupPath}`);
   if (!BACKUP_SUFFIX.test(backupPath)) throw new ApplyError('Это не похоже на резервную копию, созданную программой.');
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const safety = `${savePath}.before-restore-${stamp}`;
-  fs.copyFileSync(savePath, safety);
-  fs.copyFileSync(backupPath, savePath);
+  const backup = SaveFile.open(backupPath);
+  const safety = makeBackup(savePath, null, 'before-restore');
+  backup.writeTo(savePath);
   return { restoredFrom: backupPath, previousSavedAs: safety };
 }
 

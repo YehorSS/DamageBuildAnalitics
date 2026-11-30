@@ -63,10 +63,10 @@ const RULES = [
   { re: `Boosts DMG Dealt by a max of \\+${NUM}%`, stat: 'dmgDealt', conditional: true },
   { re: `DMG ?[↑] ?\\(${NUM}%\\)`,              stat: 'dmgDealt', conditional: true },
   { re: `DMG ?[↓] ?\\(${NUM}%\\)`,              stat: 'dmgDealt', sign: -1, conditional: true },
-  { re: `Enhanced DMG \\+${NUM}%`,              stat: 'dmgDealt', conditional: true },
+  { re: `Enhanced DMG \\+${NUM}%`,              stat: 'postCapDmg', conditional: true },
   { re: `DMG Dealt \\+${NUM}%`,                 stat: 'dmgDealt' },
   { re: `DMG \\+${NUM}%`,                       stat: 'dmgDealt', conditional: true },
-  { re: `Deal ${NUM}% Supplementary DMG`,       stat: 'supplementary', conditional: true },
+  { re: `Deal ${NUM}% Supplementary DMG`,       stat: 'supplementaryFlat', conditional: true },
   { re: `Supplementary DMG \\+?\\(?${NUM}%\\)?`, stat: 'supplementary', conditional: true },
   { re: `${NUM}% chance to trigger Supplementary DMG`, stat: 'supplementary' },
   { re: `Supplementary DMG deals ${NUM}% of base DMG Dealt`, stat: 'supplementary' },
@@ -256,6 +256,11 @@ export function buildEffectTable(gameData) {
   const table = new Map();
   for (const skill of Object.values(gameData.skills)) {
     const parsed = parseSkillTemplate(skill.template);
+    const damageScope = { SKILL_083_00: 'skillDmg', SKILL_013_00: 'critDmg' }[skill.key];
+    for (const effect of parsed.effects) {
+      if (damageScope && effect.stat === 'dmgDealt') effect.stat = damageScope;
+      if (skill.key === 'A7726190') effect.conditional = true;
+    }
     table.set(skill.key, {
       key: skill.key,
       name: skill.name,
@@ -295,6 +300,10 @@ export function evaluateSkill(entry, level, uptimeFor) {
       if (amount === undefined || amount === null) continue;
     }
     const uptime = uptimeFor(entry.key, eff.conditional);
+    if (entry.key === 'SKILL_151_00' && eff.stat === 'supplementary') {
+      out.supplementaryFlat = { value: amount * (values[1] ?? 20) * uptime / 100, pos: eff.pos };
+      continue;
+    }
     const contribution = eff.sign * amount * uptime;
 
     // Within a single skill, repeated hits on the same stat are alternatives,

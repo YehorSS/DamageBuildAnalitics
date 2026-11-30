@@ -4,9 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readTextMsg } from '../src/msgpack.mjs';
-import { gbfrHash } from '../src/hash.mjs';
+import { gbfrHash, tableKeyHash } from '../src/hash.mjs';
+import { damageSamples } from '../src/damage-profile.mjs';
 
-const TEXT_FILES = ['text.msg', 'text_chara.msg', 'text_battle.msg', 'text_status.msg', 'text_ui.msg'];
+export function attachDamageCaps(db, characters) {
+  const standard = db.prepare('SELECT DamageCap FROM chara_damage_limit WHERE Character = ? AND AttackRate = ?');
+  const arts = db.prepare('SELECT DamageCap FROM chara_arts_damage_limit WHERE Character = ? AND AttackRate = ?');
+  for (const character of Object.values(characters)) {
+    character.damageCaps = damageSamples.map(({ key, rate, cap }) =>
+      (key === 'sba' ? arts : standard).get(character.key, rate)?.DamageCap ?? cap);
+  }
+}
+
+const TEXT_FILES = ['text.msg', 'text_chara.msg', 'text_battle.msg', 'text_status.msg', 'text_ui.msg', 'text_uskill.msg'];
 
 function loadText(textDir) {
   const strings = new Map();
@@ -16,6 +26,71 @@ function loadText(textDir) {
     for (const [k, v] of readTextMsg(fs.readFileSync(full))) strings.set(k, v);
   }
   return strings;
+}
+
+export function buildAbilities(db, textDir) {
+  const local = loadText(textDir);
+  const english = path.basename(textDir) === 'en' ? local : loadText(path.join(textDir, '..', 'en'));
+  return db.prepare(
+    'SELECT Key, ReqCharaId1, Unk5, Unk7, DefaultSkill, SkillType FROM ability WHERE ReqCharaId1 LIKE ? ORDER BY SortOrder, Key'
+  ).all('PL%').map((row) => {
+    const description = english.get(row.Unk7) || '';
+    const text = description.replace(/\s+/g, ' ');
+    const type = row.SkillType;
+    const allyTarget = /entire party|\ballies\b|\ban ally\b/i.test(text);
+    const guardAllies = /takes damage in place of allies|casts a circle[^.]*grants Invincibility/i.test(text);
+    const control = /inflicts? (?:Paralysis|Slow|Freeze|Glaciate|Petrifi)|inflicts? [^.]+ and (?:Paralysis|Slow|Freeze|Glaciate|Petrifi)/i.test(text);
+    const teamEffects = [
+      ['buff', allyTarget && /ATK↑|Critical Hit Rate↑|Phantasmagoria|Supplementary DMG|grants? (?:Strength|Stamina)/i.test(text)],
+      ['protection', guardAllies || allyTarget && /DMG Cut|Shield|DEF↑|Invincibility|Debuff Immunity|Stout Heart|removes? all debuffs/i.test(text)],
+      ['heal', allyTarget && /restor(?:es?|ing) (?:allies' )?HP|heals? (?:HP|allies)|grants? (?:Regen|Drain)|and (?:Regen|Drain)/i.test(text)],
+      ['revive', /rescu(?:es?|ing) allies from critical condition/i.test(text)],
+      ['debuff', /inflicts? [^.]*?(?:ATK↓|DEF↓)/i.test(text)],
+      ['dispel', /removes? (?:[1-9]\d*|all) buffs?\b/i.test(text)],
+      ['control', control],
+      ['stun', /high amount of stun|more stun|pulls in [^.]*foes/i.test(text)],
+      ['sba', /SBA gauge to (?:all )?allies/i.test(text)],
+    ].filter(([, applies]) => applies).map(([effect]) => effect);
+    return {
+      key: row.Key, hash: tableKeyHash(row.Key), character: row.ReqCharaId1, starter: row.DefaultSkill === 1,
+      name: local.get(row.Unk5) || english.get(row.Unk5) || row.Key,
+      description: local.get(row.Unk7) || description,
+      damage: type === 0 || /deals? (?:heavy |continuous |bonus )?damage|fires? [1-9]|multi-hit/i.test(text),
+      heal: type === 1 || /restor(?:es?|ing) HP|heals? (?:self|allies)|grants? (?:Drain|Regen)/i.test(text),
+      protect: /DMG Cut|Shield|DEF↑|Invincibility|takes\s+damage in place|readies to parry|debuff immunity/i.test(text),
+      aggro: text.includes('Hostility↑'),
+      control: control || teamEffects.includes('stun'),
+      teamEffects,
+      buff: type === 2,
+    };
+  });
+}
+
+export function buildSigilRolls({ dbPath, gameVersion }) {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const byLot = new Map();
+    for (const row of db.prepare('SELECT Key, SkillId FROM skill_lot WHERE Unk3 > 0 ORDER BY SkillId').all()) {
+      if (!byLot.has(row.Key)) byLot.set(row.Key, []);
+      byLot.get(row.Key).push(row.SkillId);
+    }
+    const rolls = {};
+    for (const row of db.prepare('SELECT * FROM skill_type_lot ORDER BY Key').all()) {
+      const skills = new Set();
+      for (let i = 1; i <= 6; i++) {
+        if (row['ChancePercent' + i] > 0) {
+          for (const skill of byLot.get(row['SkillLotId' + i]) ?? []) skills.add(skill);
+        }
+      }
+      rolls[row.Key] = [...skills].sort();
+    }
+    const gems = Object.fromEntries(db.prepare(
+      'SELECT Key, SkillTypeLotIdForRandom2ndSkill AS Lot FROM gem WHERE SkillTypeLotIdForRandom2ndSkill >= 0 ORDER BY Key'
+    ).all().map(({ Key, Lot }) => [Key, Lot]));
+    return { gameVersion, gems, rolls };
+  } finally {
+    db.close();
+  }
 }
 
 export function buildGameData({ dbPath, textDir, gameVersion }) {
@@ -75,7 +150,7 @@ export function buildGameData({ dbPath, textDir, gameVersion }) {
     if (!r.Key) continue;
     sigils[r.Key] = {
       key: r.Key,
-      hash: gbfrHash(r.Key),
+        hash: tableKeyHash(r.Key),
       name: t(r.Name) || r.Key,
       skill1: r.SkillId1 || null,
       skill2: r.SkillId2 || null,
@@ -151,6 +226,8 @@ export function buildGameData({ dbPath, textDir, gameVersion }) {
     c.stats[r.Level] = { hp: r.Hp, atk: r.Attack, def: r.DefenseLikely, stun: r.Stun, crit: r.CritRate };
   }
 
+  attachDamageCaps(db, characters);
+
   // ---- weapons ----
   const weapons = {};
   for (const r of db.prepare(
@@ -167,6 +244,7 @@ export function buildGameData({ dbPath, textDir, gameVersion }) {
     };
   }
 
+  const abilities = buildAbilities(db, textDir);
   db.close();
 
   return {
@@ -183,6 +261,7 @@ export function buildGameData({ dbPath, textDir, gameVersion }) {
     skills,
     sigils,
     characters,
+    abilities,
     weapons,
     items,
     rarityLevels,

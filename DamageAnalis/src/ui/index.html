@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d32">
+  <title>GBFR Build Analyzer</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <header class="brand">
+        <div class="crest" aria-hidden="true"><span>✦</span></div>
+        <div><strong>Relink</strong><span>Build Analyzer</span></div>
+      </header>
+      <nav aria-label="Разделы">
+        <button data-page="catalog"><span aria-hidden="true">✦</span>Чит-мод</button>
+        <button data-page="overview" aria-current="page"><span aria-hidden="true">◈</span>Обзор</button>
+        <button data-page="build"><span aria-hidden="true">⚔</span>Подбор билда</button>
+        <button data-page="party"><span aria-hidden="true">✥</span>Подбор отряда</button>
+        <button data-page="sigils"><span aria-hidden="true">⬡</span>Инвентарь сигил</button>
+        <button data-page="upgrade"><span aria-hidden="true">✧</span>Прокачка</button>
+        <button data-page="backups"><span aria-hidden="true">↶</span>Резервные копии</button>
+        <button data-page="data"><span aria-hidden="true">⚙</span>Данные игры</button>
+      </nav>
+      <div class="sidebar-footer"><span class="indicator" id="connection-dot"></span><span id="connection">Сейв не открыт</span></div>
+    </aside>
+    <main>
+      <header class="masthead">
+        <div class="sky" aria-hidden="true"></div>
+        <div class="compass" aria-hidden="true"><span>✦</span></div>
+        <p>Granblue Fantasy: Relink</p>
+        <h1 id="title">Обзор отряда</h1>
+        <div id="subtitle">Персонажи и снаряжение из твоего сохранения</div>
+      </header>
+      <div class="workspace">
+        <section class="save-bar" aria-label="Сохранение">
+          <label class="grow" for="saves">Сохранение
+            <select id="saves"><option value="">Поиск сохранений…</option></select>
+          </label>
+          <button id="refresh" class="secondary" type="button">Обновить</button>
+          <button id="browse" class="primary" type="button">Открыть файл</button>
+          <details class="manual">
+            <summary>Ввести путь</summary>
+            <form id="manual-form" class="controls">
+              <label class="grow" for="save-path">Полный путь к .dat<input id="save-path" spellcheck="false" required placeholder="C:\…\SaveData1.dat"></label>
+              <button class="primary">Открыть</button>
+            </form>
+          </details>
+        </section>
+        <p id="status" class="notice" role="status" hidden></p>
+
+        <section id="overview" class="page" aria-label="Обзор отряда">
+          <div id="overview-content"></div>
+        </section>
+
+        <section id="build" class="page" hidden aria-label="Подбор билда">
+          <form id="build-form" class="panel">
+            <h2>Настройки билда</h2>
+            <div class="controls">
+              <label class="grow">Персонаж<select id="build-character" required></select></label>
+              <label class="grow">Роль<select id="build-role" required></select></label>
+              <label class="grow">Приоритет капа<select id="build-cap-priority"></select></label>
+              <button class="primary" id="build-run">Подобрать сигилы</button>
+            </div>
+            <label class="check"><input type="checkbox" id="build-shared"> Учитывать сигилы других персонажей</label>
+            <div id="build-damage-fields"></div>
+            <div id="build-abilities"></div>
+            <details>
+              <summary>Дополнительные параметры</summary>
+              <div class="controls">
+                <label>Число слотов<input type="number" id="build-slots" min="1" max="12"></label>
+                <label>Перезапуски оптимизатора<input type="number" id="build-restarts" min="1" max="100" placeholder="По умолчанию"></label>
+              </div>
+            </details>
+          </form>
+          <div id="build-result" aria-live="polite"></div>
+        </section>
+
+        <section id="party" class="page" hidden aria-label="Подбор отряда">
+          <form id="party-form" class="panel">
+            <h2>Собрать отряд вокруг героя</h2>
+            <div class="controls">
+              <label class="grow">Кем ты играешь<select id="party-hero" required></select></label>
+              <label class="grow">Приоритет<select id="party-priority">
+                <option value="balanced">Баланс</option>
+                <option value="damage">Больше урона</option>
+                <option value="survival">Больше выживаемости</option>
+              </select></label>
+              <button class="primary" id="party-run" disabled>Подобрать отряд</button>
+            </div>
+            <p class="muted footer-note">Поиск по всем игровым героям для одиночной игры с тремя ИИ-напарниками.</p>
+          </form>
+          <div id="party-result" aria-live="polite"></div>
+        </section>
+
+        <section id="catalog" class="page" hidden aria-label="Чит-мод">
+          <form id="catalog-form" class="panel">
+            <h2>Поиск по каталогу игры</h2>
+            <label class="check"><input type="checkbox" id="catalog-batch"> Рассчитать билды для четырёх героев</label>
+            <div class="controls">
+              <label class="grow" id="catalog-character-field">Персонаж<select id="catalog-character" required></select></label>
+              <label class="grow" id="catalog-role-field">Цель<select id="catalog-role" required></select></label>
+              <label class="grow" id="catalog-cap-field">Приоритет капа<select id="catalog-cap-priority"></select></label>
+              <label>Число слотов<input type="number" id="catalog-slots" min="1" max="12" placeholder="Авто"></label>
+              <label id="catalog-seconds-field" hidden>Секунд поиска на героя<input type="number" id="catalog-seconds" min="1" max="60" value="2"></label>
+              <label class="check" id="catalog-unlimited-field" hidden><input type="checkbox" id="catalog-unlimited"> Без ограничения времени</label>
+              <button class="primary" id="catalog-run">Начать поиск</button>
+              <button class="secondary" id="catalog-stop" type="button" hidden>Остановить и показать билд</button>
+            </div>
+            <div id="catalog-heroes" class="catalog-heroes" hidden></div>
+            <p id="catalog-batch-note" class="muted footer-note" hidden>Четыре поиска идут одновременно. Если герои выберут один экземпляр, его получит тот, кто выше в списке.</p>
+            <label class="check" id="catalog-fatebreaker-option"><input type="checkbox" id="catalog-fatebreaker"> Квест уровня Fatebreaker</label>
+            <div id="catalog-damage-fields"></div>
+            <div id="catalog-abilities"></div>
+            <p class="muted footer-note">Полный перебор для 12 слотов может занять много времени. Сигилы из результата можно добавить и сразу экипировать после подтверждения.</p>
+            <p id="catalog-progress" class="notice footer-note" role="status" hidden></p>
+          </form>
+          <div id="catalog-result" aria-live="polite"></div>
+        </section>
+
+        <section id="sigils" class="page" hidden aria-label="Инвентарь сигил">
+          <div class="panel">
+            <div class="controls">
+              <label class="grow">Поиск по сигилам и трейтам<input type="search" id="sigil-search" placeholder="Например, Damage Cap"></label>
+              <label class="check"><input type="checkbox" id="sigil-free"> Только свободные</label>
+            </div>
+            <div id="sigil-results" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section id="upgrade" class="page" hidden aria-label="Прокачка сигил">
+          <form id="upgrade-form" class="panel">
+            <h2>Область прокачки</h2>
+            <div class="controls">
+              <label class="grow">Какие сигилы прокачать<select id="upgrade-character"></select></label>
+              <button class="primary" id="upgrade-run">Рассчитать прокачку</button>
+            </div>
+          </form>
+          <div id="upgrade-result" aria-live="polite"></div>
+        </section>
+
+        <section id="backups" class="page" hidden aria-label="Резервные копии">
+          <div class="panel">
+            <h2>Копии открытого сейва</h2>
+            <div id="backup-results" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section id="data" class="page" hidden aria-label="Данные игры">
+          <form id="setup-form" class="panel">
+            <h2>Таблицы установленной игры</h2>
+            <div class="controls">
+              <label class="grow">Папка с игрой<input id="game-path" placeholder="Автоматический поиск" spellcheck="false"></label>
+              <label>Язык текстов<select id="language"></select></label>
+              <button class="primary" id="setup-run">Пересобрать данные</button>
+            </div>
+            <label class="check"><input type="checkbox" id="setup-force"> Извлечь таблицы заново</label>
+            <pre id="setup-output" role="log" hidden></pre>
+          </form>
+          <div id="diagnostics"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="confirmation" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title">Подтверждение записи</h2>
+      <p id="confirm-text"></p>
+      <p id="confirm-warnings" class="notice warning" hidden></p>
+      <div class="controls">
+        <button value="cancel" class="secondary" autofocus>Отмена</button>
+        <button value="apply" class="primary">Подтвердить</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

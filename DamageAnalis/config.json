@@ -7,9 +7,8 @@
 
   "assumptions": {
     "conditionalUptime": 0.5,
-    "capUptime": 0.75,
-    "critDamageMultiplier": 0.25,
-    "supplementaryValue": 0.22,
+    "critDamageMultiplier": 1.0,
+    "supplementaryValue": 0.20,
     "weakPointUptime": 0.55,
     "backAttackUptime": 0.25,
     "defenceEfficiency": 0.45,
@@ -33,7 +32,7 @@
     "SKILL_030_00": 0.45,
     "SKILL_031_00": 0.25,
     "SKILL_036_00": 0.55,
-    "SKILL_083_00": 0.35,
+    "D029FE08": 0.0,
     "SKILL_143_00": 0.30,
     "SKILL_144_00": 0.85,
     "SKILL_153_00": 0.25,
@@ -70,6 +69,7 @@
   },
 
   "optimizer": {
+    "capPriorityWeight": 0.5,
     "sigilSlots": 12,
     "restarts": 24,
     "maxPasses": 60,

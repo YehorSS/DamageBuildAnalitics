@@ -2,6 +2,9 @@
 // metrics the role weights are expressed over.
 
 import { evaluateSkill } from './effects.mjs';
+import { tableKeyHash } from './hash.mjs';
+import { damageSamples, damageShares } from './damage-profile.mjs';
+import { supportFactors } from './abilities.mjs';
 
 const HEX_KEY = /^[0-9A-F]{8}$/;
 
@@ -18,7 +21,7 @@ export function buildSkillHashIndex(gameData, hashFn) {
 /** hash -> sigil definition. */
 export function buildSigilHashIndex(gameData) {
   const byHash = new Map();
-  for (const sigil of Object.values(gameData.sigils)) byHash.set(sigil.hash >>> 0, sigil);
+  for (const sigil of Object.values(gameData.sigils)) byHash.set(tableKeyHash(sigil.key), sigil);
   return byHash;
 }
 
@@ -113,27 +116,52 @@ export function deriveMetrics(stats, base, config) {
   const hp = (baseHp + num(stats, 'hpFlat')) * (1 + num(stats, 'hpPct') / 100);
   const crit = clamp(baseCrit + num(stats, 'critRate'), 0, 100);
 
+  const generalCap = num(stats, 'dmgCapAll');
+  const capNormal = 1 + (generalCap + num(stats, 'dmgCapNormal')) / 100;
+  const capSkill = 1 + (generalCap + num(stats, 'dmgCapSkill')) / 100;
+  const capSba = 1 + (generalCap + num(stats, 'dmgCapSba')) / 100;
   const capEffective =
-    num(stats, 'dmgCapAll') +
+    generalCap +
     num(stats, 'dmgCapNormal') * 0.6 +
     num(stats, 'dmgCapSkill') * 0.3 +
     num(stats, 'dmgCapSba') * 0.1;
 
-  const critTerm = (1 + (crit / 100) * a.critDamageMultiplier) /
-                   (1 + (baseCrit / 100) * a.critDamageMultiplier);
-
-  const offense =
-    (atk / baseAtk) *
+  const raw =
+    atk *
     (1 + num(stats, 'dmgDealt') / 100) *
-    critTerm *
     (1 + (num(stats, 'weakPointDmg') / 100) * a.weakPointUptime
-       + (num(stats, 'backAttackDmg') / 100) * a.backAttackUptime) *
-    (1 + (num(stats, 'supplementary') / 100) * a.supplementaryValue) *
-    (1 + (capEffective / 100) * a.capUptime) *
-    (1 + num(stats, 'warElemental') * a.warElementalBonus) *
-    (1 + num(stats, 'attackSpeed') / 100 + (num(stats, 'chargeTime') / 100) * 0.5) *
-    (1 + ((num(stats, 'linkDmg') + num(stats, 'chainBurstDmg')) / 100) * a.linkUptime
-       + (num(stats, 'sbaDmg') / 100) * a.sbaUptime);
+       + (num(stats, 'backAttackDmg') / 100) * a.backAttackUptime);
+  const critBonus = a.critDamageMultiplier + num(stats, 'critDmg') / 100;
+  const externalCap = (base.externalCap ?? 0) / 100;
+  const elemental = 1 + num(stats, 'warElemental') * a.warElementalBonus;
+  const echo = 1 + (num(stats, 'supplementary') / 100) * a.supplementaryValue
+    + num(stats, 'supplementaryFlat') / 100;
+  const enhanced = 1 + num(stats, 'postCapDmg') / 100;
+  const capMultipliers = [capNormal, capSkill, capSba];
+  const rawMultipliers = [1, 1 + num(stats, 'skillDmg') / 100, 1 + num(stats, 'sbaDmg') / 100];
+  const hitRate = [
+    1 + num(stats, 'attackSpeed') / 100 + num(stats, 'chargeTime') / 200,
+    1 + num(stats, 'cooldown') / 100,
+    1 + (num(stats, 'sbaGain') / 100) * a.sbaUptime,
+  ];
+  const averageHit = (normal, critical, cap, chance) =>
+    Math.min(normal, cap) * (1 - chance / 100) + Math.min(critical, cap) * (chance / 100);
+  const damage = {};
+  const shares = damageShares(base);
+  let offense = 0;
+  for (const [index, sample] of damageSamples.entries()) {
+    const baseCap = base.damageCaps?.[index] ?? sample.cap;
+    const normal = Math.max(0, raw * sample.rate * rawMultipliers[index]);
+    const critical = normal * (1 + critBonus);
+    const cap = Math.max(0, baseCap * (capMultipliers[index] + externalCap));
+    const main = averageHit(normal, critical, cap, crit);
+    const average = main * elemental * enhanced * (index === 2 ? 1 : echo);
+    const reference = averageHit(baseAtk * sample.rate, baseAtk * sample.rate * (1 + a.critDamageMultiplier),
+      baseCap * (1 + externalCap), baseCrit);
+    offense += shares[index] * average / Math.max(1, reference) * hitRate[index];
+    damage[sample.key] = { raw: averageHit(normal, critical, Infinity, crit), cap, main, average };
+  }
+  offense *= 1 + ((num(stats, 'linkDmg') + num(stats, 'chainBurstDmg')) / 100) * a.linkUptime;
 
   const mitigation = 1 / (1 - clamp(num(stats, 'dmgTaken'), 0, 80) / 100);
   const survivability =
@@ -146,17 +174,20 @@ export function deriveMetrics(stats, base, config) {
        + (num(stats, 'guardResist') / 100) * 0.10
        + (num(stats, 'debuffResist') / 100) * 0.05);
 
+  const team = supportFactors(base.abilityProfile);
+  const healingBonus = base.abilityProfile?.healingSkills !== false
+    ? (num(stats, 'healAmount') + num(stats, 'healCap') * 0.5) / 100 : 0;
   const sustain =
     1 +
     (num(stats, 'regen') / 100) * 3.0 +
     (num(stats, 'drain') / 100) * 4.0 +
-    (num(stats, 'healAmount') / 100) * 1.0 +
-    (num(stats, 'healCap') / 100) * 0.5;
+    healingBonus;
 
   const support =
     1 +
-    (num(stats, 'sbaGain') / 100) * 0.6 +
-    (num(stats, 'cooldown') / 100) * 0.8 +
+    (num(stats, 'sbaGain') / 100) * team.sba +
+    (num(stats, 'cooldown') / 100) * team.cooldown +
+    healingBonus * team.healing +
     (num(stats, 'linkGain') / 100) * 0.4 +
     num(stats, 'stunPower') / 400;
 
@@ -165,8 +196,8 @@ export function deriveMetrics(stats, base, config) {
   const aggro = clamp(1 + num(stats, 'hostility') / 25, 0.3, 3.0);
 
   return {
-    offense, survivability, sustain, support, aggro,
-    detail: { atk, hp, crit, capEffective, mitigation },
+    offense, survivability, sustain, support, aggro, capNormal, capSkill, capSba,
+    detail: { atk, hp, crit, capEffective, mitigation, damage },
   };
 }
 
